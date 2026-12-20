@@ -1,2 +1,2 @@
-dropbox==12.2.1
+dropbox==12.2.5
 python-dotenv==1.2.3
