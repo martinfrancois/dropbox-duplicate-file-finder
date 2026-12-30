@@ -6,6 +6,8 @@ from pathlib import Path
 import dropbox
 import pytest
 
+import checkpoints
+
 ROOT = Path(__file__).resolve().parent.parent
 
 HASH_A = "a" * 64
@@ -127,3 +129,73 @@ def test_retry_does_not_duplicate_files(finder, monkeypatch, api_error):
 def test_missing_backup_directory_is_created(finder, tmp_path):
     assert (tmp_path / "backup" / "checkpoint.json").is_file()
     assert finder.count["file"] == 6
+
+
+def load_finder(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    monkeypatch.setenv("DROPBOX_OAUTH2_ACCESS_TOKEN", "unused")
+    monkeypatch.setenv("DROPBOX_OAUTH2_ACCESS_TOKEN_EXPIRATION", "2030-01-01T00:00:00")
+    monkeypatch.setenv("DROPBOX_OAUTH2_REFRESH_TOKEN", "unused")
+    monkeypatch.setenv("DROPBOX_APP_KEY", "unused")
+    monkeypatch.setenv("DROPBOX_APP_SECRET", "unused")
+    spec = importlib.util.spec_from_file_location("finder", ROOT / "find_duplicates.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "load_dotenv", lambda: False)
+    return module
+
+
+def assert_header_only_tsv(path):
+    with path.open(newline="") as handle:
+        assert list(csv.reader(handle, delimiter="\t")) == [["Hash", "Size", "Paths"]]
+
+
+def test_empty_account_writes_a_completed_checkpoint_and_header_only_tsv(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    class EmptyDropbox(FakeDropbox):
+        def files_list_folder(self, path, recursive=False):
+            self.calls.append(("files_list_folder", path, recursive))
+            return dropbox.files.ListFolderResult(entries=[], cursor="empty", has_more=False)
+
+    client = EmptyDropbox()
+    monkeypatch.setattr(dropbox, "Dropbox", lambda **kwargs: client)
+    finder = load_finder(monkeypatch)
+    finder.main([])
+
+    state = checkpoints.load_checkpoint()
+    checkpoints.validate(state)
+    assert state["complete"] is True
+    assert state["cursor"] is None
+    assert state["count"] == 0
+    assert state["paths"] == {}
+    assert state["sizes"] == {}
+    assert_header_only_tsv(tmp_path / "duplicate_files.tsv")
+    assert client.calls == [("files_list_folder", "", True)]
+
+
+def test_unique_files_write_a_completed_checkpoint_and_header_only_tsv(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    class UniqueDropbox(FakeDropbox):
+        def files_list_folder(self, path, recursive=False):
+            self.calls.append(("files_list_folder", path, recursive))
+            return dropbox.files.ListFolderResult(
+                entries=[file_entry("/one.txt", HASH_A, 12), file_entry("/two.txt", HASH_B, 24)],
+                cursor="unique",
+                has_more=False,
+            )
+
+    client = UniqueDropbox()
+    monkeypatch.setattr(dropbox, "Dropbox", lambda **kwargs: client)
+    finder = load_finder(monkeypatch)
+    finder.main([])
+
+    state = checkpoints.load_checkpoint()
+    checkpoints.validate(state)
+    assert state["complete"] is True
+    assert state["cursor"] is None
+    assert state["count"] == 2
+    assert state["paths"] == {HASH_A: ["/one.txt"], HASH_B: ["/two.txt"]}
+    assert state["sizes"] == {HASH_A: 12, HASH_B: 24}
+    assert_header_only_tsv(tmp_path / "duplicate_files.tsv")

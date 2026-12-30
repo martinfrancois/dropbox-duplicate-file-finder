@@ -236,3 +236,34 @@ def test_relative_root_paths_keep_filename(tmp_path):
         rows = list(csv.reader(stream, delimiter="§"))
     assert rows[1][0] == "/"
     assert rows[2] == ["root.txt", "dir/copy.txt"]
+
+
+def test_header_only_tsv_writes_header_only_reports(tmp_path):
+    source = tmp_path / "input.tsv"
+    source.write_text("Hash\tSize\tPaths\n", encoding="utf-8")
+    output, summary = tmp_path / "formatted.txt", tmp_path / "summary.txt"
+
+    reformat.process_duplicate_files(source, output, summary)
+
+    header = [
+        "path to folder",
+        "amount of duplicate files in folder",
+        "duplicate file count including all duplicate copies",
+        "folder size of duplicate files",
+        "folder size including all duplicate copies",
+    ]
+    with output.open(newline="", encoding="utf-8") as stream:
+        assert list(csv.reader(stream, delimiter="§")) == [header]
+    with summary.open(newline="", encoding="utf-8") as stream:
+        assert list(csv.reader(stream, delimiter="§")) == [header]
+
+
+def test_empty_rclone_input_writes_an_empty_output(tmp_path):
+    source = tmp_path / "rclone-duplicates.txt"
+    source.write_text("", encoding="utf-8")
+    output = tmp_path / "formatted.txt"
+
+    reformat_rclone.process_duplicate_files(source, output)
+
+    assert output.is_file()
+    assert output.read_bytes() == b""
