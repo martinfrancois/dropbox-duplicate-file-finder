@@ -179,3 +179,55 @@ def test_missing_content_hash_stops_resume_without_retry_or_replacing_files(find
     assert "content_hash" in capsys.readouterr().err
     assert checkpoints.CHECKPOINT.read_bytes() == checkpoint_before
     assert Path("duplicate_files.tsv").read_bytes() == report_before
+
+
+def test_root_folder_metadata_keeps_existing_child_files():
+    index = FileIndex(checkpoints.empty_checkpoint())
+    index.apply(file_entry("/photos/img.jpg", HASH_A, 12))
+    index.apply(file_entry("/notes.txt", HASH_B, 24))
+    before_paths = {content_hash: list(paths) for content_hash, paths in index.paths.items()}
+    before_files = dict(index.hash_by_path)
+
+    index.apply(dropbox.files.FolderMetadata(name="", id="id:root", path_lower=""))
+
+    assert index.paths == before_paths
+    assert index.hash_by_path == before_files
+    assert index.sizes == {HASH_A: 12, HASH_B: 24}
+    checkpoints.validate(index.checkpoint(None, complete=True))
+
+
+def test_root_deleted_metadata_clears_the_index():
+    index = FileIndex(checkpoints.empty_checkpoint())
+    index.apply(file_entry("/photos/img.jpg", HASH_A, 12))
+    index.apply(file_entry("/notes.txt", HASH_B, 24))
+    index.apply(folder("/photos"))
+
+    index.apply(dropbox.files.DeletedMetadata(name="", path_lower=""))
+
+    assert index.paths == {}
+    assert index.sizes == {}
+    assert index.hash_by_path == {}
+    assert index.folders == set()
+    state = index.checkpoint(None, complete=True)
+    assert state["paths"] == {}
+    assert state["sizes"] == {}
+    assert state["count"] == 0
+    checkpoints.validate(state)
+
+
+def test_root_file_metadata_is_rejected_without_changing_the_index():
+    index = FileIndex(checkpoints.empty_checkpoint())
+    index.apply(file_entry("/original", HASH_A, 12))
+    before_paths = {content_hash: list(paths) for content_hash, paths in index.paths.items()}
+    before_sizes = dict(index.sizes)
+    before_files = dict(index.hash_by_path)
+    before_folders = set(index.folders)
+
+    with pytest.raises(checkpoints.CheckpointError):
+        index.apply(file_entry("", HASH_A, 12))
+
+    assert index.paths == before_paths
+    assert index.sizes == before_sizes
+    assert index.hash_by_path == before_files
+    assert index.folders == before_folders
+    checkpoints.validate(index.checkpoint(None, complete=True))
