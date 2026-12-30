@@ -2,6 +2,8 @@ import csv
 
 from pathlib import Path
 
+import pytest
+
 import reformat
 import reformat_rclone
 
@@ -17,6 +19,25 @@ REPORT_SIZE = 512
 def folder_line(folder, file_size, copies):
     # Every folder in the example holds one duplicated file, so its line counts that file once.
     return f"{folder}§1§{copies}§{file_size / GIB} GB§{copies * file_size / GIB} GB"
+
+
+def test_invalid_size_preserves_existing_reports(tmp_path):
+    source = tmp_path / "input.tsv"
+    source.write_text(
+        "Hash\tSize\tPaths\n"
+        "a\t12\t/a/one\t/b/one\n"
+        "b\tnotanumber\t/a/two\t/b/two\n",
+        encoding="utf-8",
+    )
+    output, summary = tmp_path / "formatted.txt", tmp_path / "summary.txt"
+    output.write_bytes(b"previous details\r\n")
+    summary.write_bytes(b"previous summary\r\n")
+
+    with pytest.raises(ValueError, match="notanumber"):
+        reformat.process_duplicate_files(source, output, summary)
+
+    assert output.read_bytes() == b"previous details\r\n"
+    assert summary.read_bytes() == b"previous summary\r\n"
 
 
 def test_reformat_groups_duplicates_by_folder(tmp_path):

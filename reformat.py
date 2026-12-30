@@ -18,7 +18,7 @@ def process_duplicate_files(input_file, output_file, summary_output_file):
         next(rows, None)
         for hash_value, size, *file_paths in rows:
             hash_path_dict[hash_value].extend(file_paths)
-            hash_size_dict[hash_value] = size
+            hash_size_dict[hash_value] = int(size)
 
     folder_path_files_dict = {}
     # Write the output to the specified file
@@ -47,9 +47,9 @@ def process_duplicate_files(input_file, output_file, summary_output_file):
                 file_count = len(files)
                 folder_hashes = {entry["hash"] for entry in files}
                 file_count_with_duplicates = sum(len(hash_path_dict[value]) for value in folder_hashes)
-                folder_size_unique = bytes_to_gigabytes(sum([int(f["size"]) for f in files]))
+                folder_size_unique = bytes_to_gigabytes(sum(f["size"] for f in files))
                 folder_size_with_duplicates = bytes_to_gigabytes(sum(
-                    int(hash_size_dict[value]) * len(hash_path_dict[value]) for value in folder_hashes
+                    hash_size_dict[value] * len(hash_path_dict[value]) for value in folder_hashes
                 ))
                 summary_row = [folder, file_count, file_count_with_duplicates,
                                f"{folder_size_unique} GB", f"{folder_size_with_duplicates} GB"]
