@@ -10,8 +10,11 @@ def process_duplicate_files(input_file, output_file):
     # Read input file and populate the hash_dict
     with open(input_file, encoding="utf-8", newline="") as f:
         for line in f:
+            line = line.rstrip('\r\n')
+            if not line:
+                continue
             # Split by two spaces
-            hash_value, file_path = line.rstrip('\r\n').split('  ', 1)
+            hash_value, file_path = line.split('  ', 1)
             hash_dict[hash_value].append(file_path)
 
     folder_path_files_dict = {}

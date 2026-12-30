@@ -135,6 +135,39 @@ def test_rclone_quotes_separators_and_keeps_path_whitespace(tmp_path):
         assert rows[2 + block * 3] == ["---"]
 
 
+def test_rclone_skips_blank_lines_between_groups_and_at_the_end(tmp_path):
+    source = tmp_path / "rclone-duplicates.txt"
+    source.write_text(
+        "hash-a  photos/img.jpg\n"
+        "hash-a  backup/img.jpg\n"
+        "\n"
+        "hash-b  notes.txt \n"
+        "hash-b  documents/notes.txt \n"
+        "\r\n"
+        "\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "formatted.txt"
+
+    reformat_rclone.process_duplicate_files(source, output)
+
+    with output.open(newline="", encoding="utf-8") as stream:
+        assert list(csv.reader(stream, delimiter="§")) == [
+            ["/"],
+            ["notes.txt ", "documents/notes.txt "],
+            ["---"],
+            ["backup"],
+            ["img.jpg", "photos/img.jpg"],
+            ["---"],
+            ["documents"],
+            ["notes.txt ", "notes.txt "],
+            ["---"],
+            ["photos"],
+            ["img.jpg", "backup/img.jpg"],
+            ["---"],
+        ]
+
+
 def test_rclone_singleton_separator_name_is_not_a_block_terminator(tmp_path):
     source = tmp_path / "rclone.txt"
     source.write_text("hash  folder/---\n")
