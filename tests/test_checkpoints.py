@@ -120,6 +120,16 @@ def test_expired_cursor_is_not_retried_or_overwritten(finder, monkeypatch, capsy
     assert checkpoints.CHECKPOINT.read_bytes() == before
 
 
+def test_restart_leaves_an_empty_backup_directory(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    Path("backup").mkdir()
+    checkpoints.prepare_run(restart=True)
+    assert list(Path(".").glob("backup.previous-*")) == []
+    assert Path("backup").is_dir()
+    assert list(Path("backup").iterdir()) == []
+    assert "Previous state preserved" not in capsys.readouterr().out
+
+
 def test_restart_archives_saved_state(finder):
     before = checkpoints.CHECKPOINT.read_bytes()
     finder.main(["--restart"])

@@ -116,7 +116,7 @@ def migrate_legacy_checkpoint():
 
 
 def prepare_run(*, resume=False, restart=False, resume_legacy=False):
-    if restart and DIRECTORY.exists():
+    if restart and DIRECTORY.exists() and any(DIRECTORY.iterdir()):
         archived = DIRECTORY.with_name("backup.previous-" + uuid.uuid4().hex)
         DIRECTORY.rename(archived)
         print(f"Previous state preserved in {archived}")
