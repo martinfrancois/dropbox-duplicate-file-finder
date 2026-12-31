@@ -293,3 +293,14 @@ def test_whitespace_around_credentials_is_stripped(tmp_path, monkeypatch):
 
     assert seen["oauth2_access_token"] == "invented-token"
     assert seen["app_key"] == "invented-key"
+
+
+def test_completes_when_no_time_elapses(finder, monkeypatch, capsys):
+
+    monkeypatch.setattr(finder.time, "monotonic", lambda: 100.0)
+
+    capsys.readouterr()
+
+    finder.main(["--restart"])
+
+    assert "on average: 0" in capsys.readouterr().out

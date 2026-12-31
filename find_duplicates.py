@@ -26,8 +26,16 @@ count = {"file": 0}
 
 
 def processing_stats(start):
-    end = time.time()
-    print(f"Files processed per second on average: {count['file'] / (end - start)}")
+    end = time.monotonic()
+
+    total_time = end - start
+
+    if total_time <= 0:
+        print("Files processed per second on average: 0")
+
+    else:
+        print(f"Files processed per second on average: {count['file'] / total_time}")
+
 
 
 def get_all_files(folder_path):
@@ -42,7 +50,7 @@ def get_all_files(folder_path):
     count["file"] = state["count"]
     if state["complete"]:
         return
-    start = time.time()
+    start = time.monotonic()
     cursor = state["cursor"]
     fetch_count = 0
     while True:
