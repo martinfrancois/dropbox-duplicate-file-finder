@@ -255,3 +255,41 @@ def test_unique_files_write_a_completed_checkpoint_and_header_only_tsv(tmp_path,
     assert state["paths"] == {HASH_A: ["/one.txt"], HASH_B: ["/two.txt"]}
     assert state["sizes"] == {HASH_A: 12, HASH_B: 24}
     assert_header_only_tsv(tmp_path / "duplicate_files.tsv")
+
+
+def test_token_with_inner_line_break_is_not_printed(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    finder = load_finder(monkeypatch)
+    monkeypatch.setenv("DROPBOX_OAUTH2_ACCESS_TOKEN", "invented-token\nsecond-part")
+
+    with pytest.raises(SystemExit) as exit_info:
+        finder.main([])
+
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 2
+    assert "DROPBOX_OAUTH2_ACCESS_TOKEN" in captured.err
+    assert "invented-token" not in captured.out + captured.err
+    assert "second-part" not in captured.out + captured.err
+
+
+def test_whitespace_around_credentials_is_stripped(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    seen = {}
+
+    class CapturingDropbox(FakeDropbox):
+        def files_list_folder(self, path, recursive=False):
+            self.calls.append(("files_list_folder", path, recursive))
+            return dropbox.files.ListFolderResult(entries=[], cursor="empty", has_more=False)
+
+    def make_client(**kwargs):
+        seen.update(kwargs)
+        return CapturingDropbox()
+
+    monkeypatch.setattr(dropbox, "Dropbox", make_client)
+    finder = load_finder(monkeypatch)
+    monkeypatch.setenv("DROPBOX_OAUTH2_ACCESS_TOKEN", "  invented-token\r\n")
+    monkeypatch.setenv("DROPBOX_APP_KEY", "\t invented-key ")
+    finder.main([])
+
+    assert seen["oauth2_access_token"] == "invented-token"
+    assert seen["app_key"] == "invented-key"
