@@ -100,6 +100,30 @@ def test_only_lists_and_never_deletes(finder):
     ]
 
 
+@pytest.mark.parametrize("retries", [1, 3])
+def test_retry_waits_only_between_attempts(finder, monkeypatch, capsys, retries):
+    sleeps = []
+    monkeypatch.setattr(finder.time, "sleep", sleeps.append)
+    calls = 0
+
+    def fail():
+        nonlocal calls
+        calls += 1
+        raise OSError("boom")
+
+    with pytest.raises(RuntimeError, match=f"exhausted {retries} attempts") as error:
+        finder.retry_with_backoff(fail, retries=retries)
+
+    assert calls == retries
+    assert isinstance(error.value.__cause__, OSError)
+    assert len(sleeps) == retries - 1
+    notices = [line for line in capsys.readouterr().out.splitlines() if "retrying" in line]
+    assert len(notices) == retries - 1
+    for attempt, notice in enumerate(notices, start=1):
+        assert f"attempt {attempt}/{retries}" in notice
+        assert "OSError: boom" in notice
+
+
 @pytest.mark.parametrize("api_error", [False, True])
 def test_retry_does_not_duplicate_files(finder, monkeypatch, api_error):
     class InterruptedDropbox(FakeDropbox):

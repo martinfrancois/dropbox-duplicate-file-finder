@@ -109,9 +109,12 @@ def retry_with_backoff(fn, retries=5, backoff_in_seconds=1):
             raise
         except Exception as e:
             last_error = e
+            if attempts + 1 == retries:
+                break
             # If the exception is any other error, calculate the delay using exponential backoff with jitter
             delay = (backoff_in_seconds * 2 ** attempts) + random.uniform(0, 1)
-            print(f"cannot complete listing: retrying after {delay:.1f} seconds")
+            print(f"cannot complete listing: attempt {attempts + 1}/{retries} failed "
+                  f"({type(e).__name__}: {e}), retrying after {delay:.1f} seconds")
             time.sleep(delay)
         # Increment the number of attempts
         attempts += 1
