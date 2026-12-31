@@ -25,17 +25,11 @@ hash_to_size_dict = {}
 count = {"file": 0}
 
 
-def processing_stats(start):
-    end = time.monotonic()
-
-    total_time = end - start
-
-    if total_time <= 0:
-        print("Files processed per second on average: 0")
-
-    else:
-        print(f"Files processed per second on average: {count['file'] / total_time}")
-
+def processing_stats(start, processed):
+    elapsed = time.monotonic() - start
+    # A fast scan can start and end on the same clock tick.
+    rate = processed / elapsed if elapsed > 0 else 0
+    print(f"Files processed per second on average: {rate}")
 
 
 def get_all_files(folder_path):
@@ -53,6 +47,8 @@ def get_all_files(folder_path):
     start = time.monotonic()
     cursor = state["cursor"]
     fetch_count = 0
+    # Only this run's files: count["file"] also holds those an earlier run saved in the checkpoint.
+    processed = 0
     while True:
         try:
             result = dbx.files_list_folder_continue(cursor) if cursor else dbx.files_list_folder(folder_path, recursive=True)
@@ -62,6 +58,7 @@ def get_all_files(folder_path):
             raise
         for entry in result.entries:
             index.apply(entry)
+            processed += isinstance(entry, dropbox.files.FileMetadata)
         fetch_count += 1
         cursor = result.cursor if result.has_more else None
         if fetch_count % BACKUP_EVERY_X_FETCHES == 0 or not result.has_more:
@@ -74,7 +71,7 @@ def get_all_files(folder_path):
     hash_to_size_dict.clear()
     hash_to_size_dict.update(index.sizes)
     count["file"] = len(index.hash_by_path)
-    processing_stats(start)
+    processing_stats(start, processed)
     print("Finished get_all_files")
 
 

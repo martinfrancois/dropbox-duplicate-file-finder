@@ -296,11 +296,30 @@ def test_whitespace_around_credentials_is_stripped(tmp_path, monkeypatch):
 
 
 def test_completes_when_no_time_elapses(finder, monkeypatch, capsys):
-
     monkeypatch.setattr(finder.time, "monotonic", lambda: 100.0)
-
     capsys.readouterr()
 
     finder.main(["--restart"])
 
-    assert "on average: 0" in capsys.readouterr().out
+    assert "Files processed per second on average: 0\n" in capsys.readouterr().out
+
+
+def test_rate_after_resume_leaves_out_files_from_the_earlier_run(finder, monkeypatch, capsys):
+    monkeypatch.setattr(finder, "BACKUP_EVERY_X_FETCHES", 1)
+
+    class Interrupted(FakeDropbox):
+        def files_list_folder_continue(self, cursor):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(dropbox, "Dropbox", Interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        finder.main(["--restart"])
+    monkeypatch.setattr(dropbox, "Dropbox", FakeDropbox)
+    clock = iter([100.0, 102.0])
+    monkeypatch.setattr(finder.time, "monotonic", lambda: next(clock))
+    capsys.readouterr()
+
+    finder.main(["--resume"])
+
+    # Three files from this run in two seconds, not all six.
+    assert "Files processed per second on average: 1.5\n" in capsys.readouterr().out
