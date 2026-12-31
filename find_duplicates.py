@@ -132,6 +132,16 @@ def retry_with_backoff(fn, retries=5, backoff_in_seconds=1):
     raise RuntimeError(f"cannot complete listing: exhausted {retries} attempts; use --resume if a checkpoint exists") from last_error
 
 
+def read_credential(parser, name):
+    value = os.getenv(name)
+    if value is None:
+        return None
+    value = value.strip()
+    if any(ord(character) < 32 or ord(character) == 127 for character in value):
+        parser.exit(2, f"{name} contains a control character; remove it from the environment or .env and try again\n")
+    return value
+
+
 def main(argv=None):
     global dbx, duplicate_files
     parser = argparse.ArgumentParser(description="Find duplicate Dropbox files without changing the account")
@@ -145,12 +155,12 @@ def main(argv=None):
             checkpoints.prepare_run(resume=args.resume, restart=args.restart, resume_legacy=args.resume_legacy)
             load_dotenv()
             dbx = dropbox.Dropbox(
-                oauth2_access_token=os.getenv("DROPBOX_OAUTH2_ACCESS_TOKEN"),
+                oauth2_access_token=read_credential(parser, "DROPBOX_OAUTH2_ACCESS_TOKEN"),
                 oauth2_access_token_expiration=datetime.datetime.fromisoformat(
-                    os.getenv("DROPBOX_OAUTH2_ACCESS_TOKEN_EXPIRATION")),
-                oauth2_refresh_token=os.getenv("DROPBOX_OAUTH2_REFRESH_TOKEN"),
-                app_key=os.getenv("DROPBOX_APP_KEY"),
-                app_secret=os.getenv("DROPBOX_APP_SECRET"),
+                    read_credential(parser, "DROPBOX_OAUTH2_ACCESS_TOKEN_EXPIRATION")),
+                oauth2_refresh_token=read_credential(parser, "DROPBOX_OAUTH2_REFRESH_TOKEN"),
+                app_key=read_credential(parser, "DROPBOX_APP_KEY"),
+                app_secret=read_credential(parser, "DROPBOX_APP_SECRET"),
             )
             retry_with_backoff(lambda: get_all_files(""))
             duplicate_files = find_duplicate_files()
