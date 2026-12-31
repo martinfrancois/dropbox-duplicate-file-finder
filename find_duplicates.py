@@ -3,6 +3,7 @@ import datetime
 import dropbox
 import csv
 import random
+import re
 import time
 import os
 import argparse
@@ -95,6 +96,14 @@ def save_duplicate_files(file_name):
             os.unlink(temporary)
 
 
+def hide_token(error):
+    """Return the error, or a copy without the token if it quotes the Authorization header."""
+    text = str(error)
+    if "bearer " not in text.lower():
+        return error
+    return RuntimeError(f"{type(error).__name__}: " + re.sub(r"(?is)(bearer ).*", r"\1[hidden]", text))
+
+
 # Define a function to retry with exponential backoff
 def retry_with_backoff(fn, retries=5, backoff_in_seconds=1):
     # Initialize the number of attempts
@@ -108,14 +117,15 @@ def retry_with_backoff(fn, retries=5, backoff_in_seconds=1):
         except checkpoints.CheckpointError:
             raise
         except Exception as e:
-            last_error = e
-            if attempts + 1 == retries:
-                break
-            # If the exception is any other error, calculate the delay using exponential backoff with jitter
-            delay = (backoff_in_seconds * 2 ** attempts) + random.uniform(0, 1)
-            print(f"cannot complete listing: attempt {attempts + 1}/{retries} failed "
-                  f"({type(e).__name__}: {e}), retrying after {delay:.1f} seconds")
-            time.sleep(delay)
+            last_error = hide_token(e)
+        # Wait outside the except block. Otherwise Ctrl+C during the wait would show the original error.
+        if attempts + 1 == retries:
+            break
+        # If the exception is any other error, calculate the delay using exponential backoff with jitter
+        delay = (backoff_in_seconds * 2 ** attempts) + random.uniform(0, 1)
+        print(f"cannot complete listing: attempt {attempts + 1}/{retries} failed "
+              f"({type(last_error).__name__}: {last_error}), retrying after {delay:.1f} seconds")
+        time.sleep(delay)
         # Increment the number of attempts
         attempts += 1
     # If the maximum number of retries is reached, raise an exception

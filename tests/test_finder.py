@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import time
+import traceback
 from pathlib import Path
 
 import dropbox
@@ -122,6 +123,37 @@ def test_retry_waits_only_between_attempts(finder, monkeypatch, capsys, retries)
     for attempt, notice in enumerate(notices, start=1):
         assert f"attempt {attempt}/{retries}" in notice
         assert "OSError: boom" in notice
+
+
+@pytest.mark.parametrize("message", [
+    "Invalid return character(s) in header value: 'Bearer invented\r\nsecret'",
+    'Invalid value in HTTP header "Authorization": "Bearer invented-secret"',
+])
+def test_an_error_that_quotes_the_token_is_reported_without_it(finder, capsys, message):
+    def fail():
+        raise ValueError(message)
+
+    with pytest.raises(RuntimeError) as error:
+        finder.retry_with_backoff(fail, retries=2)
+
+    shown = capsys.readouterr().out + "".join(traceback.format_exception(error.value))
+    assert "ValueError: Invalid" in shown
+    assert "Bearer [hidden]" in shown
+    assert "invented" not in shown and "secret" not in shown
+
+
+def test_interrupting_the_wait_does_not_show_the_token(finder, monkeypatch):
+    def fail():
+        raise ValueError("Invalid header value: 'Bearer invented'")
+
+    def interrupt(_seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(finder.time, "sleep", interrupt)
+    with pytest.raises(KeyboardInterrupt) as error:
+        finder.retry_with_backoff(fail, retries=2)
+
+    assert error.value.__context__ is None
 
 
 @pytest.mark.parametrize("api_error", [False, True])
