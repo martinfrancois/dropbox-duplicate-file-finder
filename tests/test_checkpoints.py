@@ -176,6 +176,43 @@ def test_legacy_resume_migrates_all_collections_without_replaying_entries(finder
         assert (Path("backup") / name).read_bytes() == data
 
 
+def test_legacy_migration_preserves_existing_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write_legacy(partial_state())
+    checkpoints.write_checkpoint(checkpoints.empty_checkpoint())
+    before = checkpoints.CHECKPOINT.read_bytes()
+
+    with pytest.raises(checkpoints.CheckpointError):
+        checkpoints.migrate_legacy_checkpoint()
+
+    assert checkpoints.CHECKPOINT.read_bytes() == before
+
+
+def test_legacy_migration_rejects_non_string_cursor(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # With no paths, later validation would accept None as a fresh checkpoint.
+    write_legacy(checkpoints.empty_checkpoint())
+    (checkpoints.DIRECTORY / "cursor.txt").write_bytes(pickle.dumps(None))
+
+    with pytest.raises(checkpoints.CheckpointError):
+        checkpoints.migrate_legacy_checkpoint()
+
+    assert not checkpoints.CHECKPOINT.exists()
+
+
+def test_fresh_run_refuses_legacy_files_without_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write_legacy(partial_state())
+    before = {path: path.read_bytes() for path in checkpoints.DIRECTORY.iterdir()}
+
+    with pytest.raises(checkpoints.CheckpointError):
+        checkpoints.prepare_run()
+
+    assert not checkpoints.CHECKPOINT.exists()
+    for path, data in before.items():
+        assert path.read_bytes() == data
+
+
 def test_incomplete_legacy_set_does_not_create_checkpoint(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     write_legacy(partial_state())
